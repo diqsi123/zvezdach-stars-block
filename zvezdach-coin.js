@@ -111,7 +111,7 @@ function addStudioLights(scene) {
 }
 
 function createSparkles(pixelRatio) {
-  const count = 148;
+  const count = 228;
   const positions = new Float32Array(count * 3);
   const traits = new Float32Array(count * 4);
   let seed = 4053;
@@ -139,6 +139,9 @@ function createSparkles(pixelRatio) {
       time: { value: 0 },
       pixelRatio: { value: pixelRatio },
       halfSpan: { value: MAX_SPARKLE_SPAN },
+      topY: { value: 2.13 },
+      bottomY: { value: -2.13 },
+      fadeY: { value: -1.15 },
     },
     transparent: true,
     depthWrite: false,
@@ -147,17 +150,23 @@ function createSparkles(pixelRatio) {
       uniform float time;
       uniform float pixelRatio;
       uniform float halfSpan;
+      uniform float topY;
+      uniform float bottomY;
+      uniform float fadeY;
       const float tau = 6.28318530718;
       varying float opacity;
       varying float isStar;
       void main() {
-        float age = fract(traits.z + time / traits.w);
+        float duration = traits.w * (topY - bottomY) / 4.26;
+        float age = fract(traits.z + time / duration);
         float fall = age * (.82 + .18 * age);
-        float y = mix(2.13 + position.y, -2.13 + position.y * .4, fall);
+        float startY = topY + position.y * .2;
+        float endY = bottomY + position.y * .4;
+        float y = mix(startY, endY, fall);
         float sway = .17 * sin(tau * (age + traits.z));
         vec3 origin = vec3(position.x * halfSpan + sway, y, position.z);
         gl_Position = projectionMatrix * modelViewMatrix * vec4(origin, 1.);
-        float envelope = smoothstep(0., .16, age) * (1. - smoothstep(.69, 1., age));
+        float envelope = smoothstep(0., .48, startY - y) * smoothstep(endY, fadeY, y);
         float twinkle = .5 + .5 * sin(tau * traits.z + 2.6 * time);
         gl_PointSize = traits.x * pixelRatio * (.76 + .24 * twinkle);
         opacity = traits.y * envelope * (.55 + .45 * twinkle);
@@ -209,6 +218,7 @@ export async function mountZvezdachCoin(element, {
   pixelRatio = Math.min(devicePixelRatio, 2),
   initialTime = 0,
   sparkles = false,
+  sparkleCeiling = null,
 } = {}) {
   const response = await fetch(markUrl);
   if (!response.ok) throw new Error('Не удалось загрузить знак.');
@@ -247,14 +257,31 @@ export async function mountZvezdachCoin(element, {
     const width = element.clientWidth;
     const height = element.clientHeight;
     if (!width || !height || capturingPNG) return;
-    renderer.setSize(width, height, false);
     camera.aspect = width / height;
-    camera.updateProjectionMatrix();
+
+    let canvasHeight = height;
     if (particles) {
-      const halfFrustum = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))
-        * (camera.position.z - SPARKLE_DEPTH) * camera.aspect;
-      particles.material.uniforms.halfSpan.value = Math.min(MAX_SPARKLE_SPAN, halfFrustum * .91);
+      const uniforms = particles.material.uniforms;
+      const halfHeight = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))
+        * (camera.position.z - SPARKLE_DEPTH);
+      uniforms.halfSpan.value = Math.min(MAX_SPARKLE_SPAN, halfHeight * camera.aspect * .91);
+
+      if (sparkleCeiling) {
+        const top = Math.max(0, element.getBoundingClientRect().top - sparkleCeiling.getBoundingClientRect().top);
+        const bottom = Math.ceil(height * .15);
+        canvasHeight = Math.ceil(top + height + bottom);
+        const unitsPerPixel = 2 * halfHeight / height;
+        uniforms.topY.value = halfHeight + (top + 3) * unitsPerPixel;
+        uniforms.bottomY.value = -halfHeight - bottom * unitsPerPixel;
+        uniforms.fadeY.value = -height * .37 * unitsPerPixel;
+
+        // Extend the view above and below the mark without moving or resizing it.
+        Object.assign(canvas.style, { position: 'absolute', top: `${-top}px`, left: '0', height: `${canvasHeight}px`, pointerEvents: 'none' });
+        camera.setViewOffset(width, height, 0, -top, width, canvasHeight);
+      }
     }
+    camera.updateProjectionMatrix();
+    renderer.setSize(width, canvasHeight, false);
     render();
   }
 
@@ -268,6 +295,10 @@ export async function mountZvezdachCoin(element, {
 
   const resizeObserver = new ResizeObserver(resize);
   resizeObserver.observe(element);
+  if (particles && sparkleCeiling) {
+    resizeObserver.observe(sparkleCeiling);
+    if (element.parentElement) resizeObserver.observe(element.parentElement);
+  }
   const intersectionObserver = new IntersectionObserver(([entry]) => {
     visible = entry.isIntersecting;
     last = performance.now();
@@ -318,6 +349,7 @@ export async function mountZvezdachCoin(element, {
         time = 0;
         renderer.setPixelRatio(1);
         renderer.setSize(1216, 1056, false);
+        camera.clearViewOffset();
         camera.aspect = 152 / 132;
         camera.updateProjectionMatrix();
         render();
