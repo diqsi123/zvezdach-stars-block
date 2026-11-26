@@ -4,7 +4,6 @@ import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 
 export const LOOP_SECONDS = 3.3;
 const REST_SECONDS = 1.92;
-const TAU = 2 * Math.PI;
 const SPARKLE_DEPTH = -.5;
 const MAX_SPARKLE_SPAN = 10.2;
 
@@ -123,11 +122,13 @@ function createSparkles(pixelRatio) {
 
   for (let i = 0; i < count; i++) {
     const x = random() * 2 - 1;
-    const spread = 1 - .38 * Math.abs(x);
-    positions.set([x, .05 + (random() - .5) * 4.32 * spread, SPARKLE_DEPTH], i * 3);
+    const heightOffset = (random() - .5) * .54;
+    positions.set([x, heightOffset, SPARKLE_DEPTH], i * 3);
     const size = 2.2 + 8.8 * random() ** 2.7;
     const alpha = (.46 + .54 * random()) * (1 - .40 * Math.abs(x));
-    traits.set([size, alpha, TAU * random(), 1.9 + 2.4 * random()], i * 4);
+    const startPhase = random();
+    const fallDuration = 2.7 + 1.9 * random();
+    traits.set([size, alpha, startPhase, fallDuration], i * 4);
   }
 
   const geometry = new THREE.BufferGeometry();
@@ -146,16 +147,20 @@ function createSparkles(pixelRatio) {
       uniform float time;
       uniform float pixelRatio;
       uniform float halfSpan;
+      const float tau = 6.28318530718;
       varying float opacity;
       varying float isStar;
       void main() {
-        float phase = traits.z + time * traits.w;
-        float twinkle = pow(.5 + .5 * sin(phase), 2.);
-        vec3 drift = vec3(.12 * sin(phase * .6), .09 * cos(phase * .5), 0.);
-        vec3 origin = vec3(position.x * halfSpan, position.yz);
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(origin + drift, 1.);
-        gl_PointSize = traits.x * pixelRatio * (.7 + .3 * twinkle);
-        opacity = traits.y * (.22 + .78 * twinkle);
+        float age = fract(traits.z + time / traits.w);
+        float fall = age * (.82 + .18 * age);
+        float y = mix(2.13 + position.y, -2.13 + position.y * .4, fall);
+        float sway = .17 * sin(tau * (age + traits.z));
+        vec3 origin = vec3(position.x * halfSpan + sway, y, position.z);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(origin, 1.);
+        float envelope = smoothstep(0., .16, age) * (1. - smoothstep(.69, 1., age));
+        float twinkle = .5 + .5 * sin(tau * traits.z + 2.6 * time);
+        gl_PointSize = traits.x * pixelRatio * (.76 + .24 * twinkle);
+        opacity = traits.y * envelope * (.55 + .45 * twinkle);
         isStar = step(4.2, traits.x);
       }`,
     fragmentShader: `
