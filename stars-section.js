@@ -5,7 +5,7 @@ if(new URLSearchParams(location.search).has('reference'))document.documentElemen
 const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
 let controller;
 try{
- controller=await mountZvezdachCoin(container,{autoplay:!staticFrame&&!reducedMotion.matches});
+ controller=await mountZvezdachCoin(container,{sparkles:true,autoplay:!staticFrame&&!reducedMotion.matches});
  container.querySelector('.stars-card__fallback').hidden=true;
  const updateMotion=()=>{if(staticFrame||reducedMotion.matches)controller.pause();else controller.play();};
  reducedMotion.addEventListener('change',updateMotion);

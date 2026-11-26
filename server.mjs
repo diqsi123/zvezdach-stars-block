@@ -3,12 +3,13 @@ import { readFile, writeFile, mkdir, stat } from 'node:fs/promises';
 import { dirname, extname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { LOOP_SECONDS } from './zvezdach-coin.js';
 
 const require = createRequire(import.meta.url);
 const { fixParsedWebmDuration } = require('@fix-webm-duration/fix');
 const requireDuration = createRequire(require.resolve('@fix-webm-duration/fix'));
 const { WebmFile } = requireDuration('@fix-webm-duration/parser');
-const loopDurationMs = 2 * Math.PI / 0.15 * 1000;
+const loopDurationMs = LOOP_SECONDS * 1000;
 
 const root = dirname(fileURLToPath(import.meta.url));
 const port = Number(process.env.PORT || 4173);

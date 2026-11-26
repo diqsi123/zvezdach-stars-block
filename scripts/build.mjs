@@ -15,6 +15,7 @@ const threeFiles = [
   'examples/jsm/loaders/SVGLoader.js',
   'examples/jsm/exporters/GLTFExporter.js',
   'examples/jsm/utils/TextureUtils.js',
+  'examples/jsm/utils/BufferGeometryUtils.js',
   'LICENSE',
 ];
 for (const name of threeFiles) {
@@ -25,4 +26,3 @@ for (const name of threeFiles) {
 const html = await readFile(resolve(root, 'index.html'), 'utf8');
 await writeFile(resolve(output, 'index.html'), html.replaceAll('./node_modules/three/', './vendor/three/'));
 console.log('Static block built in dist/');
-
