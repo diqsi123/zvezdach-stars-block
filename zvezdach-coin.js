@@ -16,10 +16,11 @@ function makeBrushedMetalTextures(renderer) {
   const size=1024, canvas=document.createElement('canvas');
   canvas.width=canvas.height=size;
   const context=canvas.getContext('2d');
-  context.fillStyle='rgb(90,90,90)'; context.fillRect(0,0,size,size);
+  // Roughness maps multiply the material value, so keep the grain near white.
+  context.fillStyle='rgb(236,236,236)'; context.fillRect(0,0,size,size);
   const random=randomSequence(0x5A56455A);
   for(let radius=1;radius<size*.72;radius+=.7){
-    const gray=70+random()*50;
+    const gray=226+random()*20;
     context.strokeStyle=`rgba(${gray},${gray},${gray},0.5)`;
     context.lineWidth=.8; context.beginPath();
     context.arc(size/2,size/2,radius,0,Math.PI*2); context.stroke();
@@ -46,13 +47,14 @@ export function createStudioEnvironment(renderer){
     const mesh=new THREE.Mesh(new THREE.PlaneGeometry(w,h),new THREE.MeshBasicMaterial({color:new THREE.Color().setScalar(power*.65),side:THREE.DoubleSide}));
     mesh.position.set(x,y,z);mesh.lookAt(0,0,0);room.add(mesh);
   };
-  addPanel(7,7,-6,7,11,4.5);
-  addPanel(30,30,0,0,16,.4);
-  addPanel(30,30,0,16,0,.35);
-  addPanel(30,30,16,0,0,.25);
-  addPanel(30,30,-16,0,0,.25);
+  addPanel(12,14,-6,7,11,3);
+  addPanel(30,30,0,0,16,1.15);
+  addPanel(30,30,0,16,0,.85);
+  addPanel(30,30,16,0,0,.5);
+  addPanel(30,30,-16,0,0,.5);
+  addPanel(30,30,0,0,-16,.35);
   const generator=new THREE.PMREMGenerator(renderer);
-  const renderTarget=generator.fromScene(room,.02);
+  const renderTarget=generator.fromScene(room,.025);
   room.traverse(n=>{n.geometry?.dispose();n.material?.dispose();});
   return {texture:renderTarget.texture,dispose(){renderTarget.dispose();generator.dispose();}};
 }
@@ -78,9 +80,9 @@ function createModel(svgText,textures){
   const bodyGeometry=new THREE.ExtrudeGeometry(plate,{depth:6,bevelEnabled:true,bevelThickness:1.4,bevelSize:1.3,bevelSegments:4,curveSegments:64});
   const markGeometry=new THREE.ExtrudeGeometry(marks,{depth:6,bevelEnabled:false,curveSegments:64});
   for(const geometry of [bodyGeometry,markGeometry])geometry.translate(-50,-50,-3);
-  const surface=new THREE.MeshPhysicalMaterial({color:0xdcdee2,metalness:1,roughness:.45,roughnessMap:textures.roughness,anisotropy:.4,anisotropyMap:textures.anisotropy});
-  const edge=new THREE.MeshPhysicalMaterial({color:0xe6e8eb,metalness:1,roughness:.35});
-  const inset=surface.clone();inset.color.setHex(0xeceef1);inset.roughness=.55;
+  const surface=new THREE.MeshPhysicalMaterial({color:0xcbd0d7,metalness:.82,roughness:.84,roughnessMap:textures.roughness,anisotropy:.06,anisotropyMap:textures.anisotropy});
+  const edge=new THREE.MeshPhysicalMaterial({color:0xd9dde3,metalness:.82,roughness:.72});
+  const inset=surface.clone();inset.color.setHex(0xf0f2f5);inset.roughness=.92;
   const badge=new THREE.Group();badge.name='Zvezdach_Badge';badge.scale.set(.034,-.034,.034);
   const body=new THREE.Mesh(bodyGeometry,[surface,edge]);body.name='Beveled_metal_body';
   const logo=new THREE.Mesh(markGeometry,[inset,edge]);logo.name='Subtract_SVG_recessed_mark';
@@ -109,13 +111,13 @@ function makeAnimationClip(){
 }
 
 /** Mount into any sized element. Native reference size: 152 × 132 CSS px. */
-export async function mountZvezdachCoin(element,{markUrl=new URL('./assets/Subtract.svg',import.meta.url),autoplay=true,exposure=1.1,pixelRatio=Math.min(devicePixelRatio,2),initialTime=0}={}){
+export async function mountZvezdachCoin(element,{markUrl=new URL('./assets/Subtract.svg',import.meta.url),autoplay=true,exposure=1.3,pixelRatio=Math.min(devicePixelRatio,2),initialTime=0}={}){
   const response=await fetch(markUrl);if(!response.ok)throw new Error('Не удалось загрузить знак.');
   const svgText=await response.text();
   const renderer=new THREE.WebGLRenderer({antialias:true,alpha:true,preserveDrawingBuffer:true});
   renderer.setPixelRatio(pixelRatio);renderer.setClearColor(0x000000,0);
   renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=exposure;
-  Object.assign(renderer.domElement.style,{display:'block',width:'100%',height:'100%'});renderer.domElement.setAttribute('role','img');renderer.domElement.setAttribute('aria-label','Вращающийся металлический знак Звездач');element.appendChild(renderer.domElement);
+  Object.assign(renderer.domElement.style,{display:'block',width:'100%',height:'100%'});renderer.domElement.setAttribute('role','img');renderer.domElement.setAttribute('aria-label','Вращающийся матовый знак Звездач');element.appendChild(renderer.domElement);
   const scene=new THREE.Scene(),studio=createStudioEnvironment(renderer);scene.environment=studio.texture;
   const camera=new THREE.PerspectiveCamera(30,1,.1,100);camera.position.set(0,0,8.5);
   const textures=makeBrushedMetalTextures(renderer),pivot=createModel(svgText,textures);scene.add(pivot);
