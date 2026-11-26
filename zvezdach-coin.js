@@ -3,39 +3,50 @@ import { SVGLoader } from 'three/addons/loaders/SVGLoader.js';
 import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 
 export const LOOP_SECONDS = 3.3;
-const REST_SECONDS = 2.35;
+const REST_SECONDS = 1.92;
 const TAU = 2 * Math.PI;
+const SPARKLE_DEPTH = -.5;
+const MAX_SPARKLE_SPAN = 10.2;
 
-// Timestamp, angle, and angular velocity. Hold the front pose before each turn.
+const front = { yaw: 0, pitch: 0, roll: 0, lift: 0 };
+// Time, yaw, yaw speed, pitch, roll, lift.
 const turn = [
-  [0, 0, 0],
-  [.10, 90, 1840],
-  [.20, 180, 1570],
-  [.30, 270, 1710],
-  [.43, 372, 0],
-  [.65, 338, 0],
-  [.79, 363, 0],
-  [.95, 360, 0],
+  [0, 0, 0, 0, 0, 0],
+  [.18, -18, 0, -7, -8, -.055],
+  [.30, 19, 650, -11, -10, .035],
+  [.48, 176, 1030, 12, 10, .22],
+  [.66, 328, 570, 15, 13, .15],
+  [.79, 385, 0, -5, -6, -.02],
+  [1.02, 350, 0, 2, 3, .026],
+  [1.17, 363, 0, -.75, -1.2, 0],
+  [1.30, 360, 0, 0, 0, 0],
 ];
 
-function turnAngle(time) {
+function sampleTurn(time) {
   const elapsed = THREE.MathUtils.euclideanModulo(time, LOOP_SECONDS) - REST_SECONDS;
-  if (elapsed <= 0 || elapsed >= turn.at(-1)[0]) return 0;
+  if (elapsed <= 0 || elapsed >= turn.at(-1)[0]) return front;
 
   const end = turn.findIndex(([at]) => at > elapsed);
-  const [startTime, startAngle, startSpeed] = turn[end - 1];
-  const [endTime, endAngle, endSpeed] = turn[end];
+  const [startTime, startAngle, startSpeed, startPitch, startRoll, startLift] = turn[end - 1];
+  const [endTime, endAngle, endSpeed, endPitch, endRoll, endLift] = turn[end];
   const duration = endTime - startTime;
   const u = (elapsed - startTime) / duration;
   const v = 1 - u;
-  return startAngle * v * v * (1 + 2 * u)
-    + endAngle * u * u * (1 + 2 * v)
-    + duration * u * v * (startSpeed * v - endSpeed * u);
+  const ease = u * u * (3 - 2 * u);
+  return {
+    yaw: THREE.MathUtils.lerp(startAngle, endAngle, ease)
+      + duration * u * v * (startSpeed * v - endSpeed * u),
+    pitch: THREE.MathUtils.lerp(startPitch, endPitch, ease),
+    roll: THREE.MathUtils.lerp(startRoll, endRoll, ease),
+    lift: THREE.MathUtils.lerp(startLift, endLift, ease),
+  };
 }
 
 function applyPose(pivot, time) {
-  const angle = THREE.MathUtils.degToRad(turnAngle(time));
-  pivot.rotation.set(.07 * Math.sin(angle), -angle, .035 * Math.sin(angle));
+  const { yaw, pitch, roll, lift } = sampleTurn(time);
+  const radians = THREE.MathUtils.degToRad;
+  pivot.rotation.set(radians(pitch), -radians(yaw), radians(roll));
+  pivot.position.y = lift;
 }
 
 function normalizeLogo(svgText) {
@@ -101,7 +112,7 @@ function addStudioLights(scene) {
 }
 
 function createSparkles(pixelRatio) {
-  const count = 86;
+  const count = 148;
   const positions = new Float32Array(count * 3);
   const traits = new Float32Array(count * 4);
   let seed = 4053;
@@ -111,11 +122,11 @@ function createSparkles(pixelRatio) {
   };
 
   for (let i = 0; i < count; i++) {
-    const x = (random() - .5) * 12.1;
-    const spread = 1 - .46 * Math.abs(x) / 6.05;
-    positions.set([x, .15 + (random() - .5) * 3.8 * spread, -.5], i * 3);
+    const x = random() * 2 - 1;
+    const spread = 1 - .38 * Math.abs(x);
+    positions.set([x, .05 + (random() - .5) * 4.32 * spread, SPARKLE_DEPTH], i * 3);
     const size = 2.2 + 8.8 * random() ** 2.7;
-    const alpha = (.46 + .54 * random()) * (1 - .40 * Math.abs(x) / 6.05);
+    const alpha = (.46 + .54 * random()) * (1 - .40 * Math.abs(x));
     traits.set([size, alpha, TAU * random(), 1.9 + 2.4 * random()], i * 4);
   }
 
@@ -123,20 +134,26 @@ function createSparkles(pixelRatio) {
   geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   geometry.setAttribute('traits', new THREE.BufferAttribute(traits, 4));
   const material = new THREE.ShaderMaterial({
-    uniforms: { time: { value: 0 }, pixelRatio: { value: pixelRatio } },
+    uniforms: {
+      time: { value: 0 },
+      pixelRatio: { value: pixelRatio },
+      halfSpan: { value: MAX_SPARKLE_SPAN },
+    },
     transparent: true,
     depthWrite: false,
     vertexShader: `
       attribute vec4 traits;
       uniform float time;
       uniform float pixelRatio;
+      uniform float halfSpan;
       varying float opacity;
       varying float isStar;
       void main() {
         float phase = traits.z + time * traits.w;
         float twinkle = pow(.5 + .5 * sin(phase), 2.);
         vec3 drift = vec3(.12 * sin(phase * .6), .09 * cos(phase * .5), 0.);
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position + drift, 1.);
+        vec3 origin = vec3(position.x * halfSpan, position.yz);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(origin + drift, 1.);
         gl_PointSize = traits.x * pixelRatio * (.7 + .3 * twinkle);
         opacity = traits.y * (.22 + .78 * twinkle);
         isStar = step(4.2, traits.x);
@@ -159,17 +176,24 @@ function createSparkles(pixelRatio) {
 function makeAnimationClip(pivot) {
   const times = [];
   const rotations = [];
+  const positions = [];
+  const previous = new THREE.Quaternion();
   const frames = Math.ceil(LOOP_SECONDS * 60);
   for (let frame = 0; frame <= frames; frame++) {
     const time = frame / frames * LOOP_SECONDS;
     applyPose(pivot, time);
     times.push(time);
-    rotations.push(...pivot.quaternion.toArray());
+    const current = pivot.quaternion;
+    if (previous.dot(current) < 0) current.set(-current.x, -current.y, -current.z, -current.w);
+    rotations.push(...current.toArray());
+    positions.push(...pivot.position.toArray());
+    previous.copy(current);
   }
   applyPose(pivot, 0);
 
   return new THREE.AnimationClip('Star_turn', LOOP_SECONDS, [
     new THREE.QuaternionKeyframeTrack(`${pivot.name}.quaternion`, times, rotations),
+    new THREE.VectorKeyframeTrack(`${pivot.name}.position`, times, positions),
   ]);
 }
 
@@ -221,6 +245,11 @@ export async function mountZvezdachCoin(element, {
     renderer.setSize(width, height, false);
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
+    if (particles) {
+      const halfFrustum = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))
+        * (camera.position.z - SPARKLE_DEPTH) * camera.aspect;
+      particles.material.uniforms.halfSpan.value = Math.min(MAX_SPARKLE_SPAN, halfFrustum * .91);
+    }
     render();
   }
 
@@ -244,7 +273,7 @@ export async function mountZvezdachCoin(element, {
 
   return {
     get time() { return time; },
-    get angle() { return THREE.MathUtils.euclideanModulo(turnAngle(time), 360); },
+    get angle() { return THREE.MathUtils.euclideanModulo(sampleTurn(time).yaw, 360); },
     get playing() { return playing; },
     get canvas() { return canvas; },
     play() {
@@ -258,11 +287,11 @@ export async function mountZvezdachCoin(element, {
     },
     seekAngle(degrees) {
       const angle = THREE.MathUtils.clamp(Number(degrees) || 0, 0, 360);
-      let lower = REST_SECONDS;
-      let upper = REST_SECONDS + turn[4][0];
+      let lower = REST_SECONDS + turn[1][0];
+      let upper = REST_SECONDS + turn[5][0];
       for (let i = 0; i < 16; i++) {
         const middle = (lower + upper) / 2;
-        if (turnAngle(middle) < angle) lower = middle;
+        if (sampleTurn(middle).yaw < angle) lower = middle;
         else upper = middle;
       }
       time = angle ? (lower + upper) / 2 : 0;
